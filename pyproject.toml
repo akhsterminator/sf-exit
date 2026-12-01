@@ -44,8 +44,8 @@ dependencies = [
 duckdb = ["duckdb>=1.1"]
 parquet = ["duckdb>=1.1"]
 postgres = ["psycopg[binary]>=3.1"]
-jwt = ["pyjwt[crypto]>=2.8"]
-all = ["duckdb>=1.1", "psycopg[binary]>=3.1", "pyjwt[crypto]>=2.8"]
+jwt = ["pyjwt[crypto]>=2.15.1"]
+all = ["duckdb>=1.1", "psycopg[binary]>=3.1", "pyjwt[crypto]>=2.15.1"]
 dev = ["pytest>=7", "ruff>=0.5", "duckdb>=1.1"]
 
 [project.scripts]
