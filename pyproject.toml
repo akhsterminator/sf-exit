@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.21", "hatch-fancy-pypi-readme>=24.1"]
+requires = ["hatchling>=1.21", "hatch-fancy-pypi-readme>=25.1.0"]
 build-backend = "hatchling.build"
 
 [project]
