@@ -32,8 +32,11 @@ ruff check .      # lint
 | `src/sf_exit/mcp.py` | The MCP server and its read-only tools |
 | `src/sf_exit/restore.py` | Restore planning, Id remapping, the two-pass insert/upsert and file uploads |
 | `src/sf_exit/history.py` | The time machine: record timelines and point-in-time snapshots from `changes/` |
+| `src/sf_exit/convert.py` | `sf-exit convert`: import-ready CSVs and guides for HubSpot, Pipedrive, Attio and Twenty |
+| `src/sf_exit/sync.py` | `sf-exit push` / `pull`: incremental mirroring to S3, GCS, Azure, SFTP or a folder |
+| `src/sf_exit/demo.py` | The simulated company behind `sf-exit demo` (and the README's recordings) |
 | `src/sf_exit/cli.py` | Click commands and Rich output |
-| `tests/fake_org.py` | A fake org that speaks enough of the Salesforce API (REST, Bulk 2.0, composite, collections, multipart uploads, Metadata SOAP) to test everything, with switches to inject failures (dropped connections, broken streams, missing permissions) |
+| `src/sf_exit/simulator.py` | The simulated org (also behind `sf-exit demo`) that speaks enough of the Salesforce API (REST, Bulk 2.0, composite, collections, multipart uploads, Metadata SOAP) to test everything, with switches to inject failures (dropped connections, broken streams, missing permissions) |
 | `scripts/build_binary.py` | Builds the standalone binary with PyInstaller (`pip install pyinstaller` first) |
 | `scripts/record_demo.py` | Regenerates the README's demo SVGs and screenshots |
 
@@ -41,6 +44,7 @@ ruff check .      # lint
 
 - A new audit finding in `audit.py`, for example "Leads that match an existing Contact by email" or "fields with a single distinct value".
 - A recipe in `docs/recipes/` for a CRM or warehouse you know well.
+- A new `sf-exit convert` target (Close, Zoho, Copper, folk…): one function in `convert.py` that maps companies, people and deals to the target's column names, plus its import guide.
 - An object that fails in your org, added to `NOT_EXPORTABLE` or handled properly.
 
 ## Found an object that fails to export?
@@ -54,7 +58,7 @@ If the object can never be exported without a filter, add it to `NOT_EXPORTABLE`
 
 ## Pull requests
 
-- Keep PRs focused, and add a test for every bug fix (extend `tests/fake_org.py` if Salesforce behaves in a way it doesn't model yet).
+- Keep PRs focused, and add a test for every bug fix (extend `src/sf_exit/simulator.py` if Salesforce behaves in a way it doesn't model yet).
 - Run `pytest` and `ruff check .` before pushing.
 - Add a line to `CHANGELOG.md` under "Unreleased".
 - Never commit real exports or credentials. `.gitignore` covers the defaults.

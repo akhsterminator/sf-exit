@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-12
+
+sf-exit 1.0: try it without a Salesforce org, move to another CRM in one command, and keep off-site copies of your backups in your own cloud storage.
+
+### Highlights
+- **`sf-exit demo`.** The whole toolkit in about ten seconds, no Salesforce account needed. It exports *Acme Corp*, a simulated company with thousands of records, PDF proposals, Apex and Flows, through the real export code path. Then it replays a month of nightly incremental backups (so `history`, `snapshot` and the Changes page have a story to tell), runs the audit, prints a tour of what to try next and opens `browse`. The simulated org that powers the test suite now ships with the package as `sf_exit.simulator`.
+- **`sf-exit convert --to hubspot | pipedrive | attio | twenty`.** Import-ready CSVs for companies, people (contacts and open leads) and deals, in each CRM's own column names and linked the way its importer links records. Owners become emails, amounts and dates are normalised, and every row keeps its Salesforce ID. An `IMPORT.md` gives the import order, the property to create first and every deal stage with its count. `--all-fields` carries custom fields across by label. ([#4](https://github.com/akhsterminator/sf-exit/issues/4))
+- **`sf-exit push` / `sf-exit pull`.** Mirror an export to S3, Google Cloud Storage, Azure Blob, SFTP or any folder, transferring only files that changed. A listing of sizes and SHA-256s at the destination means unchanged files aren't even re-hashed; `manifest.json` goes last so an interrupted push never looks complete, and `pull` verifies every download. `export --push URL` does it after a clean export. Install backends with `sf-exit[s3]`, `[gcs]`, `[azure]` or `[cloud]`; plain folders need nothing extra. ([#3](https://github.com/akhsterminator/sf-exit/issues/3))
+
+### Changed
+- The nightly-backup recipe uses `sf-exit pull` / `push` instead of `aws s3 sync`.
+- The Docker image and the GitHub Action include the cloud backends (`[all]`).
+- The GitHub Action major tag is now `@v1`.
+- Release binaries are smoke-tested by running `sf-exit demo` and `sf-exit convert`.
+- Development status is now *Production/Stable*.
+- CI and release workflows use `actions/setup-python@v7`, `docker/metadata-action@v6`, `docker/setup-buildx-action@v4` and `docker/setup-qemu-action@v4`; the build requires `hatchling>=1.33` and `hatch-fancy-pypi-readme>=25.1`.
+- Dependabot only raises dependency minimums when a new release falls outside the allowed range.
+
 ## [0.2.0] - 2026-11-27
 
 This release ships the commands documented in the README but missing from the 0.1.0 package on PyPI. It also adds a time machine for your org, a dashboard, file restores and standalone binaries, and fixes a long list of edge cases found by checking every API call against Salesforce's documented behaviour.
@@ -90,5 +108,6 @@ First public release.
 - Resuming with different options (for example `--include-deleted`) starts a clean export instead of mixing results.
 - Bulk jobs that don't finish within 6 hours are aborted and reported, instead of being polled forever.
 
+[1.0.0]: https://github.com/akhsterminator/sf-exit/releases/tag/v1.0.0
 [0.2.0]: https://github.com/akhsterminator/sf-exit/releases/tag/v0.2.0
 [0.1.0]: https://github.com/akhsterminator/sf-exit/releases/tag/v0.1.0

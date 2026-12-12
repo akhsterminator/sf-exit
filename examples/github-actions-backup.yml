@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 360
     steps:
       - name: Export Salesforce
-        uses: akhsterminator/sf-exit@v0
+        uses: akhsterminator/sf-exit@v1
         with:
           args: export -d sf-export --include-deleted --metadata --audit --load parquet:///sf-parquet
         env:
@@ -33,7 +33,7 @@ jobs:
           SF_CLIENT_SECRET: ${{ secrets.SF_CLIENT_SECRET }}
 
       - name: Verify
-        uses: akhsterminator/sf-exit@v0
+        uses: akhsterminator/sf-exit@v1
         with:
           args: verify sf-export
 

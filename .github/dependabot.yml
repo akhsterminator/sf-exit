@@ -6,3 +6,6 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule: { interval: monthly }
+    # Minimum versions are deliberate (wide compatibility); only bump them when a range
+    # actually excludes a new release.
+    versioning-strategy: increase-if-necessary

@@ -14,9 +14,11 @@ from typing import Dict, Optional
 import click
 import requests
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import (
     BarColumn,
+    MofNCompleteColumn,
     SpinnerColumn,
     TaskID,
     TextColumn,
@@ -65,6 +67,11 @@ def auth_options(fn):
 
 
 def make_client(kw: Dict) -> SalesforceClient:
+    ctx = click.get_current_context(silent=True)
+    factory = ctx and (ctx.find_root().obj or {}).get("client_factory")
+    if factory:  # `sf-exit demo`: the simulated org
+        kw.clear()
+        return factory()
     cfg = AuthConfig(
         access_token=kw.pop("access_token"), instance_url=kw.pop("instance_url"), org=kw.pop("org"),
         client_id=kw.pop("client_id"), client_secret=kw.pop("client_secret"),
@@ -193,6 +200,10 @@ def cli(ctx, verbose):
     """sf-exit: move all of an organisation's data out of Salesforce.
 
     \b
+    Try it first (no Salesforce needed, ~10 seconds):
+      sf-exit demo
+
+    \b
     Quick start:
       sf org login web --alias my-org            # log in once with the Salesforce CLI
       sf-exit plan   --org my-org                # what will be exported (read-only)
@@ -201,10 +212,12 @@ def cli(ctx, verbose):
       sf-exit audit  ./export                    # data dictionary + org health score
       sf-exit sql    ./export "SELECT ..."       # query it instantly
       sf-exit load   ./export --to duckdb:///salesforce.duckdb
+      sf-exit convert ./export --to hubspot      # or pipedrive, attio, twenty
 
     \b
     Backups:
       sf-exit export --org my-org -d ./backup --incremental   # only what changed
+      sf-exit push ./backup s3://bucket/salesforce            # off-site copy, changes only
       sf-exit diff ./backup-monday ./backup-tuesday            # what changed between two
       sf-exit history ./backup 001xx000003DGb2AAG              # one record's timeline
       sf-exit snapshot ./backup --as-of 2026-11-20 -o ./nov20  # the org as it was
@@ -252,11 +265,13 @@ def cli(ctx, verbose):
               help="Build the audit report (data dictionary + findings) when the export finishes.")
 @click.option("--load", "load_to", metavar="TARGET",
               help="After exporting, load into e.g. duckdb:///sf.duckdb (see `sf-exit load`).")
+@click.option("--push", "push_to", metavar="URL",
+              help="After exporting, mirror the folder to s3://, gs://, az:// or a path (see `sf-exit push`).")
 @click.pass_context
 @handle_errors
 def export(ctx, out_dir, include, exclude, include_deleted, no_files, files_only, all_file_versions,
            engine, workers, file_workers, fresh, incremental, metadata, metadata_types, redact,
-           redact_pii, run_audit_after, load_to, **auth):
+           redact_pii, run_audit_after, load_to, push_to, **auth):
     """Export every record, file and attachment to a folder of CSVs + files.
 
     Safe to interrupt: re-running the same command resumes and skips finished objects.
@@ -319,7 +334,11 @@ def export(ctx, out_dir, include, exclude, include_deleted, no_files, files_only
         ctx.invoke(audit, export_dir=out_dir, out=None, open_report=False)
     if load_to:
         ctx.invoke(load_cmd, export_dir=out_dir, to=load_to, lowercase=False, replace=True, only=())
-    elif result.ok and opts.data:
+    if push_to and result.ok:
+        _sync("push", out_dir, push_to, False, False, 8)
+    elif push_to:
+        console.print("[yellow]Not pushing:[/] the export had problems. Re-run, then push.")
+    if not (load_to or push_to) and result.ok and opts.data and not ctx.find_root().obj.get("client_factory"):
         console.print(f"Next: [bold]sf-exit browse {out_dir}[/] · [bold]sf-exit audit {out_dir}[/] · "
                       f"[bold]sf-exit sql {out_dir}[/]")
     if not result.ok:
@@ -1024,6 +1043,201 @@ def snapshot_cmd(export_dir, as_of, out_dir, with_files):
                   f"[bold]{snap['snapshot']['as_of']}[/]: {snap['totals']['rows']:,} records in "
                   f"{snap['totals']['objects']:,} objects → [bold]{out_dir}[/]")
     console.print(f"Next: [bold]sf-exit browse {out_dir}[/] · [bold]sf-exit diff {out_dir} {export_dir}[/]")
+
+
+# ------------------------------------------------------------- push / pull
+def _sync(direction: str, src: str, dest: str, delete: bool, dry_run: bool, workers: int) -> None:
+    from sf_exit.sync import SyncError, pull, push
+
+    bar = RichProgressBar(TextColumn("  {task.description}"), BarColumn(), MofNCompleteColumn(),
+                          TimeElapsedColumn(), console=console, transient=True)
+    task = None
+
+    def on_plan(n, size):
+        nonlocal task
+        verb = "Would transfer" if dry_run else "Transferring"
+        if n:
+            console.print(f"[cyan]›[/] {verb} [bold]{n:,}[/] changed file(s) ({human_bytes(size)})")
+        task = bar.add_task(direction, total=n)
+
+    def on_file(rel):
+        bar.advance(task)
+
+    try:
+        with bar:
+            if direction == "push":
+                res = push(Path(src), dest, delete, dry_run, workers, on_file, on_plan)
+            else:
+                res = pull(src, Path(dest), delete, dry_run, workers, on_file, on_plan)
+    except SyncError as exc:
+        console.print(f"[bold red]Error:[/] {escape(str(exc))}")
+        sys.exit(2)
+    except OSError as exc:
+        console.print(f"[bold red]Error:[/] {direction} failed: {escape(str(exc))}")
+        sys.exit(1)
+    done = "Dry run" if dry_run else ("Pushed" if direction == "push" else "Pulled")
+    if res.transferred:
+        line = (f"[bold green]{done}[/] {len(res.transferred):,} file(s), {human_bytes(res.bytes)} "
+                f"[dim]· {res.unchanged:,} unchanged[/]")
+    else:
+        line = f"[bold green]Up to date[/] [dim]· {res.unchanged:,} files unchanged[/]"
+    if res.deleted:
+        line += f" [dim]· {len(res.deleted):,} {'to delete' if dry_run else 'deleted'}[/]"
+    console.print(line + f" → [bold]{dest}[/]")
+
+
+@cli.command("push")
+@click.argument("export_dir", type=click.Path(exists=True, file_okay=False))
+@click.argument("dest")
+@click.option("--delete", is_flag=True, help="Also remove files at DEST that no longer exist locally.")
+@click.option("--dry-run", is_flag=True, help="Show what would be uploaded, upload nothing.")
+@click.option("--workers", default=8, show_default=True, help="Parallel uploads.")
+@handle_errors
+def push_cmd(export_dir, dest, delete, dry_run, workers):
+    """Mirror an export to S3, GCS, Azure, SFTP or any folder, uploading only what changed.
+
+    \b
+      sf-exit push ./backup s3://my-bucket/salesforce       # pip install "sf-exit[s3]"
+      sf-exit push ./backup gs://my-bucket/salesforce       # [gcs]
+      sf-exit push ./backup az://container/salesforce      # [azure]
+      sf-exit push ./backup /mnt/nas/salesforce
+
+    Credentials come from the usual places (AWS_PROFILE, GOOGLE_APPLICATION_CREDENTIALS,
+    AZURE_STORAGE_CONNECTION_STRING…). History in changes/ is pushed too, so a pulled copy
+    keeps the time machine.
+    """
+    _sync("push", export_dir, dest, delete, dry_run, workers)
+
+
+@cli.command("pull")
+@click.argument("src")
+@click.argument("export_dir", type=click.Path(file_okay=False))
+@click.option("--delete", is_flag=True, help="Also remove local files that no longer exist at SRC.")
+@click.option("--dry-run", is_flag=True, help="Show what would be downloaded, download nothing.")
+@click.option("--workers", default=8, show_default=True, help="Parallel downloads.")
+@handle_errors
+def pull_cmd(src, export_dir, delete, dry_run, workers):
+    """Fetch an export pushed with `sf-exit push`, downloading only what changed."""
+    _sync("pull", src, export_dir, delete, dry_run, workers)
+
+
+# ----------------------------------------------------------------- convert
+@cli.command("convert")
+@click.argument("export_dir", type=click.Path(exists=True, file_okay=False))
+@click.option("--to", "target", required=True, type=click.Choice(["hubspot", "pipedrive", "attio", "twenty"],
+                                                                 case_sensitive=False),
+              help="The CRM you're moving to.")
+@click.option("-o", "--out", "out_dir", type=click.Path(file_okay=False),
+              help="Folder for the CSVs (default: ./<target>-import).")
+@click.option("--all-fields", is_flag=True, help="Also carry over every populated custom field.")
+@click.option("--include-converted-leads", is_flag=True,
+              help="Keep leads Salesforce already converted into contacts (normally skipped).")
+@click.option("--currency", metavar="CODE", help="Currency for deal amounts when the org has only one (e.g. EUR).")
+@handle_errors
+def convert_cmd(export_dir, target, out_dir, all_fields, include_converted_leads, currency):
+    """Import-ready CSVs for HubSpot, Pipedrive, Attio or Twenty, with an import guide.
+
+    Companies, people (contacts + open leads) and deals, in the target's own column names,
+    linked together the way its importer expects. Every row keeps its Salesforce ID.
+    """
+    from sf_exit.convert import NAMES, ConvertError, convert
+
+    target = target.lower()
+    out = Path(out_dir or f"./{target}-import")
+    try:
+        res = convert(Path(export_dir), target, out, all_fields=all_fields,
+                      include_converted_leads=include_converted_leads, currency=currency or "")
+    except ConvertError as exc:
+        console.print(f"[bold red]Error:[/] {exc}")
+        sys.exit(2)
+    t = Table(show_header=False, box=None, padding=(0, 2, 0, 2))
+    for s in res.sheets:
+        t.add_row(f"[bold]{s.filename}[/]", f"{s.rows:,} rows")
+    console.print(f"[bold green]Ready for {NAMES[target]}[/] → [bold]{out}[/]")
+    console.print(t)
+    if res.skipped_leads:
+        console.print(f"  [dim]{res.skipped_leads:,} converted lead(s) skipped: already contacts[/]")
+    console.print(f"Next: follow [bold]{out / 'IMPORT.md'}[/]: it lists the import order, "
+                  f"the {len(res.stages)} deal stages to create and what to map.")
+
+
+# -------------------------------------------------------------------- demo
+DEMO_MARKER = ".sf-exit-demo"
+
+
+@cli.command()
+@click.argument("out_dir", default="./sf-exit-demo", type=click.Path(file_okay=False))
+@click.option("--no-browse", is_flag=True, help="Stop after building the demo; don't start `browse`.")
+@click.option("--no-open", is_flag=True, help="Start `browse` but don't open a browser window.")
+@click.option("--port", default=8484, show_default=True, help="Port for `browse` (0 = any free port).")
+@click.option("--scale", default=120, show_default=True, hidden=True)
+@click.pass_context
+@handle_errors
+def demo(ctx, out_dir, no_browse, no_open, port, scale):
+    """Try everything in ~10 seconds on a simulated company. No Salesforce org needed.
+
+    Exports "Acme Corp" (thousands of records, PDFs, Apex and Flows) from an in-process
+    simulated org, replays a month of nightly backups, audits it and opens it in `browse`.
+    Nothing is sent anywhere.
+    """
+    import datetime as dt
+    import shutil
+
+    from sf_exit.demo import NORTHWIND, Timeline, a_month_of_backups, demo_org, restamp
+    from sf_exit.simulator import client_for
+
+    out = Path(out_dir)
+    if out.exists() and any(out.iterdir()):
+        if not (out / DEMO_MARKER).exists():
+            console.print(f"[bold red]Error:[/] {out_dir} already exists and isn't an sf-exit demo. "
+                          "Pass another folder: [bold]sf-exit demo ./somewhere-else[/]")
+            sys.exit(2)
+        shutil.rmtree(out)
+    t = Timeline()
+    with console.status("Building Acme Corp, a simulated Salesforce org…"):
+        org = demo_org(scale=scale, when=t)
+    ctx.obj["client_factory"] = lambda: client_for(org)
+    console.print("[bold magenta]Demo[/] [dim]· a simulated org inside sf-exit · the real export code "
+                  "· nothing leaves this machine[/]\n")
+    ctx.invoke(export, out_dir=out_dir, metadata=True)
+    (out / DEMO_MARKER).write_text("Created by `sf-exit demo`; safe to delete.\n", "utf-8")
+    restamp(out, t.first)
+    console.print("\n[cyan]›[/] Replaying a month of nightly [bold]--incremental[/] backups")
+
+    def nightly() -> int:
+        opts = ExportOptions(out_dir=out, incremental=True, files=False, poll_interval=0)
+        return Exporter(client_for(org), opts, Progress()).run().changed_records
+
+    def report(night, story, changed):
+        console.print(f"  [green]●[/] [bold]{night:%d %b %H:%M}[/]  [bold]{changed:>3}[/] changed  "
+                      f"[dim]{story}[/]")
+
+    a_month_of_backups(org, out, t, nightly, report)
+    console.print()
+    ctx.invoke(audit, export_dir=out_dir, out=None, open_report=False)
+
+    q = '"' if os.name == "nt" else "'"
+    d = out_dir
+    as_of = (t.nights[0] + dt.timedelta(days=1)).date().isoformat()
+    tour = []
+    for cmd, what in [
+        (f"sf-exit history {d} {NORTHWIND}", "one account's eventful month, field by field"),
+        (f"sf-exit snapshot {d} --as-of {as_of} -o ./then", "the whole org exactly as it was that day"),
+        (f"sf-exit sql {d} {q}SELECT StageName, count(*) FROM Opportunity GROUP BY 1{q}", "SQL, instantly"),
+        (f"sf-exit convert {d} --to hubspot -o ./hubspot", "import-ready CSVs for HubSpot, Pipedrive, Attio, Twenty"),
+        (f"sf-exit load {d} --to duckdb:///acme.duckdb", "a real database: DuckDB, SQLite, Postgres, Parquet"),
+        (f"sf-exit mcp {d}", "let an AI assistant answer questions about the data"),
+        (f"sf-exit audit {d} --open", "the full health report in your browser"),
+    ]:
+        tour.append(f"[dim]# {what}[/]\n[bold]{cmd}[/]")
+    console.print()
+    console.print(Panel("\n".join(tour), expand=False, title="[bold]Try next[/]", title_align="left", border_style="magenta",
+                        subtitle="[dim]For real: sf org login web, then sf-exit export --org <alias>[/]",
+                        subtitle_align="left"))
+    if no_browse:
+        return
+    console.print()
+    ctx.invoke(browse, export_dir=out_dir, port=port, no_open=no_open, reindex=False, host="127.0.0.1")
 
 
 def main() -> None:

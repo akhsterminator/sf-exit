@@ -1,11 +1,11 @@
 [build-system]
-requires = ["hatchling>=1.21", "hatch-fancy-pypi-readme>=24.1"]
+requires = ["hatchling>=1.33.0", "hatch-fancy-pypi-readme>=25.1.0"]
 build-backend = "hatchling.build"
 
 [project]
 name = "sf-exit"
 dynamic = ["version", "readme"]
-description = "Export, audit, browse, back up and restore a Salesforce org: every record, file and piece of metadata, in open formats you own."
+description = "Leave Salesforce with everything: export, back up, browse, audit, restore and migrate every record, file and piece of metadata, in open formats you own."
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
@@ -15,9 +15,10 @@ keywords = [
   "crm", "etl", "duckdb", "sqlite", "postgres", "parquet", "data-portability",
   "metadata-api", "data-dictionary", "audit", "salesforce-backup", "incremental-backup",
   "mcp", "model-context-protocol", "restore", "sandbox-seeding",
+  "hubspot", "pipedrive", "attio", "twenty", "crm-migration", "s3",
 ]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Intended Audience :: Information Technology",
@@ -45,8 +46,13 @@ duckdb = ["duckdb>=1.1"]
 parquet = ["duckdb>=1.1"]
 postgres = ["psycopg[binary]>=3.1"]
 jwt = ["pyjwt[crypto]>=2.8"]
-all = ["duckdb>=1.1", "psycopg[binary]>=3.1", "pyjwt[crypto]>=2.8"]
-dev = ["pytest>=7", "ruff>=0.5", "duckdb>=1.1"]
+s3 = ["fsspec>=2023.6", "s3fs>=2023.6"]
+gcs = ["fsspec>=2023.6", "gcsfs>=2023.6"]
+azure = ["fsspec>=2023.6", "adlfs>=2023.4"]
+cloud = ["fsspec>=2023.6", "s3fs>=2023.6", "gcsfs>=2023.6", "adlfs>=2023.4"]
+all = ["duckdb>=1.1", "psycopg[binary]>=3.1", "pyjwt[crypto]>=2.8", "fsspec>=2023.6", "s3fs>=2023.6",
+       "gcsfs>=2023.6", "adlfs>=2023.4"]
+dev = ["pytest>=7", "ruff>=0.5", "duckdb>=1.1", "fsspec>=2023.6"]
 
 [project.scripts]
 sf-exit = "sf_exit.cli:main"

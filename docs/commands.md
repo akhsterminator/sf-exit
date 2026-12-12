@@ -4,6 +4,7 @@ Every command has `--help` with all options. Commands that talk to Salesforce ac
 
 | Command | Talks to Salesforce | What it does |
 |---|:---:|---|
+| [`demo`](#demo) | – | Try everything on a simulated company in ~10 seconds |
 | [`export`](#export) | ✅ | Records, files and (optionally) metadata into a folder |
 | [`metadata`](#metadata) | ✅ | Configuration only: Apex, Flows, objects, layouts, reports… |
 | [`plan`](#plan) | ✅ | Dry run: sizes, row counts, API calls needed |
@@ -17,7 +18,26 @@ Every command has `--help` with all options. Commands that talk to Salesforce ac
 | [`sql`](#sql) | – | Query an export with SQL immediately |
 | [`diff`](#diff) | – | What changed between two exports |
 | [`load`](#load) | – | Load into SQLite, DuckDB, Postgres or Parquet |
+| [`convert`](#convert) | – | Import-ready CSVs + guide for HubSpot, Pipedrive, Attio or Twenty |
+| [`push`](#push--pull) / [`pull`](#push--pull) | – | Mirror an export to S3, GCS, Azure, SFTP or a folder, changes only |
 | [`verify`](#verify) | optional | Re-count rows and re-hash files; `--live` compares with the org |
+
+## demo
+
+```bash
+sf-exit demo                 # builds ./sf-exit-demo, then opens it in `browse`
+sf-exit demo ./somewhere --no-browse
+```
+
+Exports *Acme Corp*, a simulated org that runs inside sf-exit (a few thousand accounts, contacts and deals over two years, PDF proposals, Apex and Flows, and the duplicates and unused fields a real org has), through the same code path as a real export. It then replays a month of nightly `--incremental` backups, runs the audit, prints a short tour and starts `browse`. Nothing touches the network.
+
+The demo folder is an ordinary export: every other command works on it. Re-running `sf-exit demo` replaces it; it never overwrites a folder it didn't create.
+
+| Option | What it does |
+|---|---|
+| `--no-browse` | Stop after building; don't start `browse` |
+| `--no-open` | Start `browse` without opening a browser window |
+| `--port N` | Port for `browse` (default 8484) |
 
 ## export
 
@@ -43,6 +63,7 @@ sf-exit export --org prod -d ./prod-export
 | `--fresh` | Discard an interrupted run's progress instead of resuming it |
 | `--audit` | Run `sf-exit audit` when the export finishes |
 | `--load TARGET` | Run `sf-exit load` when the export finishes |
+| `--push URL` | Run `sf-exit push` to this URL when the export finishes cleanly |
 
 **Resuming.** Interrupt with Ctrl-C at any time, or lose the connection, or hit a CI timeout. Running the same command again resumes the interrupted run: finished objects are skipped and downloaded files are kept. A run that *completed* is never reused, so the next run exports everything afresh (or only the changes, with `--incremental`).
 
@@ -186,6 +207,56 @@ sf-exit load ./prod-export --to postgresql://me@localhost/crm --lowercase
 | `--only OBJECT` | Load just these objects |
 
 Re-loading is safe: each table is emptied and reloaded.
+
+## convert
+
+```bash
+sf-exit convert ./prod-export --to hubspot     # or pipedrive, attio, twenty
+sf-exit convert ./prod-export --to pipedrive -o ./pd --all-fields --currency EUR
+```
+
+Writes one CSV each for companies (Accounts), people (Contacts plus open Leads) and deals (Opportunities), using the target's own column names, plus an `IMPORT.md` with the import order, the deal stages to create and what to map. Records are linked the way each importer expects:
+
+| Target | Files | How records are linked |
+|---|---|---|
+| HubSpot | `companies.csv`, `contacts.csv`, `deals.csv` | A unique *Salesforce ID* property (multi-file import with associations); deals also link to their primary contact by email |
+| Pipedrive | `organizations.csv`, `people.csv`, `deals.csv` | Organization name; deals also by person email. `Deal - Status` is open/won/lost with won and lost times |
+| Attio | `companies.csv`, `people.csv`, `deals.csv` | Company domain (from Website) and person email |
+| Twenty | `companies.csv`, `people.csv`, `opportunities.csv` | Company name; composite fields use Twenty's `Field / Sub-field` headers |
+
+Every row keeps its Salesforce ID. Owners become email addresses, so invite your team first. Deleted records and leads that were already converted (`--include-converted-leads` keeps them) are left out.
+
+| Option | What it does |
+|---|---|
+| `--to TARGET` | `hubspot`, `pipedrive`, `attio` or `twenty` |
+| `-o, --out DIR` | Output folder (default `./<target>-import`) |
+| `--all-fields` | Also carry every populated custom field, headed by its label |
+| `--include-converted-leads` | Keep leads Salesforce already turned into contacts |
+| `--currency CODE` | Currency for deals that don't have one (single-currency orgs) |
+
+For anything beyond companies, people and deals (activities, cases, custom objects), see the [migration recipe](recipes/migrate-to-another-crm.md).
+
+## push / pull
+
+```bash
+sf-exit push ./backup s3://my-bucket/salesforce     # pip install "sf-exit[s3]"
+sf-exit push ./backup gs://my-bucket/salesforce     # [gcs]
+sf-exit push ./backup az://container/salesforce    # [azure]
+sf-exit push ./backup /mnt/nas/salesforce           # any folder: nothing extra to install
+sf-exit pull s3://my-bucket/salesforce ./restored
+```
+
+Mirrors an export folder, transferring only what changed. The destination keeps `.sf-exit-sync.json`, a listing of every file's size and SHA-256. A file whose size and modification time match the last push isn't even re-hashed, so pushing a large backup after a nightly `--incremental` run uploads that night's CSVs and history and nothing else. `manifest.json` is uploaded last, so an interrupted push never looks complete; just run it again.
+
+`pull` verifies each download against the listing's SHA-256. The local browse index (`.sf-exit/`) isn't pushed; it's rebuilt on demand.
+
+Cloud schemes use [fsspec](https://filesystem-spec.readthedocs.io/), so credentials come from the usual places: `AWS_PROFILE` or `AWS_ACCESS_KEY_ID`, `GOOGLE_APPLICATION_CREDENTIALS`, `AZURE_STORAGE_CONNECTION_STRING`, and so on. `pip install "sf-exit[cloud]"` installs all three backends; the Docker image includes them.
+
+| Option | What it does |
+|---|---|
+| `--delete` | Also remove files at the destination (or locally, for `pull`) that no longer exist at the source |
+| `--dry-run` | Show what would be transferred |
+| `--workers N` | Parallel transfers (default 8) |
 
 ## verify
 

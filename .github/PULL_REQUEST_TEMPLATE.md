@@ -4,5 +4,5 @@
 
 - [ ] `pytest` passes
 - [ ] `ruff check .` passes
-- [ ] Added or updated tests (extend `tests/fake_org.py` if needed)
+- [ ] Added or updated tests (extend `src/sf_exit/simulator.py` if needed)
 - [ ] Updated `CHANGELOG.md` / docs if user-facing

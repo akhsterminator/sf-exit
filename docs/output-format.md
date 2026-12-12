@@ -69,4 +69,12 @@ With `--redact` or `--redact-pii`, chosen fields hold `redacted:<16 hex>` instea
 
 ## `.sf-exit/`
 
-Internal bookkeeping: `state.json` lets an interrupted run resume (pass `--fresh` to discard it) and `index.db` is the search index used by `browse` and `mcp`. Both can be deleted at any time.
+Internal bookkeeping: `state.json` lets an interrupted run resume (pass `--fresh` to discard it) and `index.db` is the search index used by `browse` and `mcp`. Both can be deleted at any time, and neither is copied by `sf-exit push`.
+
+## `.sf-exit-sync.json` (at a `push` destination)
+
+Written by `sf-exit push` at the root of the destination: for every file, its `size`, `sha256` and the local `mtime_ns` it was pushed from. `push` uses it to upload only what changed, and `pull` uses it to verify each download. Delete it to force a full re-upload.
+
+## `.sf-exit-demo`
+
+Marks a folder created by `sf-exit demo`, which may replace it on the next run. Any other folder is never overwritten.

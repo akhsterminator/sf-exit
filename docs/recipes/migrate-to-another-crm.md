@@ -1,6 +1,14 @@
 # Recipe: migrate from Salesforce to another CRM
 
-This works for HubSpot, Pipedrive, Attio, Twenty, Zoho and anything else that imports CSV. The idea is simple: export everything, clean it with SQL, and write one import file per object in the shape the target expects. Original Salesforce Ids are kept in every file, so relationships survive.
+This works for HubSpot, Pipedrive, Attio, Twenty, Zoho and anything else that imports CSV. The idea is simple: export everything, clean it up, and write one import file per object in the shape the target expects. Original Salesforce Ids are kept in every file, so relationships survive.
+
+> **Moving to HubSpot, Pipedrive, Attio or Twenty?** `sf-exit convert` does steps 2 and 3 for you:
+>
+> ```bash
+> sf-exit convert ./sf --to hubspot -o ./hubspot
+> ```
+>
+> It writes companies, people and deals in the target's column names, linked the way its importer expects, and an `IMPORT.md` with the exact import order and the stages to create. Use the SQL below for everything else, or to reshape data before converting. Try it on the demo first: `sf-exit demo && sf-exit convert ./sf-exit-demo --to hubspot`.
 
 ## 1. Export and audit
 

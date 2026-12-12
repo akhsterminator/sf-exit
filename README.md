@@ -4,7 +4,7 @@
 
 ### Own your Salesforce data.
 
-The open-source toolkit to **export** everything in a Salesforce org, **browse** it offline, **audit** what's really in there, **back it up** every night with a full **history of every record**, and **restore** it, all in open formats on your own disk.
+The open-source toolkit to **export** everything in a Salesforce org, **browse** it offline, **audit** what's really in there, **back it up** every night with a full **history of every record**, **restore** it, or **move it to another CRM**, all in open formats on your own disk.
 
 [![CI](https://github.com/akhsterminator/sf-exit/actions/workflows/ci.yml/badge.svg)](https://github.com/akhsterminator/sf-exit/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/sf-exit?color=blue)](https://pypi.org/project/sf-exit/)
@@ -12,15 +12,27 @@ The open-source toolkit to **export** everything in a Salesforce org, **browse**
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/akhsterminator/sf-exit?style=social)](https://github.com/akhsterminator/sf-exit/stargazers)
 
-[Quick start](#quick-start) · [Browse](#browse-your-org-offline) · [Audit](#audit-whats-really-in-there) · [Backups](#nightly-backups-for-free) · [Time machine](#a-time-machine-for-your-org) · [Restore](#restore-into-a-sandbox-or-a-new-org) · [AI](#ask-an-ai-about-your-crm) · [Commands](docs/commands.md) · [FAQ](#faq)
+[Try it](#try-it-in-10-seconds) · [Quick start](#quick-start) · [Browse](#browse-your-org-offline) · [Audit](#audit-whats-really-in-there) · [Backups](#nightly-backups-for-free) · [Time machine](#a-time-machine-for-your-org) · [Restore](#restore-into-a-sandbox-or-a-new-org) · [Migrate](#move-to-hubspot-pipedrive-attio-or-twenty) · [AI](#ask-an-ai-about-your-crm) · [Commands](docs/commands.md) · [FAQ](#faq)
 
 <img src="docs/browse.png" alt="sf-exit browse: an exported Salesforce account with its fields, files and related lists, served offline" width="880">
 
-<sub>Your whole org, offline and read-only, after two commands. Screenshots and recordings are real runs against the simulated org used by the test suite (<code>scripts/record_demo.py</code>).</sub>
+<sub>Your whole org, offline and read-only, after two commands. Screenshots and recordings are real runs against the simulated org that powers the test suite and <code>sf-exit demo</code>.</sub>
 
 </div>
 
 ---
+
+## Try it in 10 seconds
+
+No Salesforce org, no login, no setup:
+
+```bash
+uvx sf-exit demo          # or: pipx run sf-exit demo
+```
+
+sf-exit exports *Acme Corp*, a simulated company with thousands of records, PDF proposals, Apex and a month of nightly backups, through exactly the code path a real org takes. Then it audits it and opens it in your browser. Every other command works on the result: try `sf-exit history`, `snapshot`, `convert` or `mcp` on it.
+
+<p align="center"><img src="docs/try.svg" alt="sf-exit demo: a simulated export, a month of nightly incremental backups, the audit and a tour of what to try next" width="860"></p>
 
 ## Quick start
 
@@ -46,6 +58,8 @@ Want to look before you leap? `sf-exit plan --org my-org` estimates sizes and AP
 | 🔁 **Back up incrementally** | Nightly runs fetch only what changed or was deleted. `sf-exit diff` shows exactly what changed, field by field. [→](docs/recipes/nightly-backups.md) |
 | ⏪ **Time machine** | Every backup records what changed. See any record's full history, or rebuild the whole org as it was at any moment, with no extra API calls. [→](docs/time-machine.md) |
 | ♻️ **Restore** | Re-create records and files in a sandbox or a new org, parents first, with every lookup remapped. Upsert by external Id for safe re-runs. [→](docs/restore.md) |
+| 🧳 **Move to another CRM** | `sf-exit convert --to hubspot` (or Pipedrive, Attio, Twenty): import-ready files, already linked, with a step-by-step import guide. [→](#move-to-hubspot-pipedrive-attio-or-twenty) |
+| ☁️ **Keep an off-site copy** | `sf-exit push ./backup s3://…` mirrors to S3, GCS, Azure, SFTP or a NAS, uploading only what changed. [→](docs/commands.md#push--pull) |
 | 🤖 **Ask an AI** | A built-in MCP server gives AI assistants read-only SQL, search and record tools over your export. [→](docs/ai-assistants.md) |
 | 🔎 **Query it instantly** | `sf-exit sql ./export "SELECT …"`: typed SQL with no load step. [→](docs/commands.md#sql) |
 | 🚚 **Load it anywhere** | DuckDB, Postgres, SQLite or Parquet with real column types, generated DDL and an ER diagram. [→](docs/commands.md#load) |
@@ -90,6 +104,7 @@ Salesforce charges extra for backup, and third-party tools charge per user per m
 sf-exit export --org prod -d ./backup --incremental    # only records changed or deleted since last night
 sf-exit verify ./backup                                # every row count and checksum
 sf-exit diff ./backup-yesterday ./backup               # what changed today, field by field
+sf-exit push ./backup s3://my-bucket/salesforce        # off-site copy: only tonight's changes are uploaded
 ```
 
 <p align="center"><img src="docs/tools.svg" alt="sf-exit sql, an incremental backup and a diff between two backups" width="860"></p>
@@ -97,9 +112,9 @@ sf-exit diff ./backup-yesterday ./backup               # what changed today, fie
 The complete GitHub Actions + S3 setup, with weekly full runs, point-in-time history and restore steps, is in [docs/recipes/nightly-backups.md](docs/recipes/nightly-backups.md). It also ships as an Action:
 
 ```yaml
-- uses: akhsterminator/sf-exit@v0
+- uses: akhsterminator/sf-exit@v1
   with:
-    args: export -d sf-backup --incremental --include-deleted
+    args: export -d sf-backup --incremental --include-deleted --push s3://my-bucket/salesforce
   env:
     SF_INSTANCE_URL: ${{ secrets.SF_INSTANCE_URL }}
     SF_CLIENT_ID: ${{ secrets.SF_CLIENT_ID }}
@@ -126,6 +141,24 @@ A backup you can't restore is only an archive. `sf-exit restore` re-creates reco
 <p align="center"><img src="docs/restore.svg" alt="sf-exit restore: a dry run showing the insert order, then the real run" width="860"></p>
 
 It shows a plan unless you add `--execute`, refuses production orgs unless you pass `--allow-production`, and resumes without creating duplicates. `--upsert '*.Legacy_Id__c'` matches records on an external Id, so re-runs update instead of duplicating, and a write whose outcome is unknown after a network failure is never blindly repeated. It's marked experimental: try it on a sandbox first. [Exactly what it does and doesn't do →](docs/restore.md)
+
+## Move to HubSpot, Pipedrive, Attio or Twenty
+
+Leaving Salesforce? `sf-exit convert` turns an export into the files your next CRM's importer wants: companies, people (contacts and open leads) and deals, in its own column names, linked together the way it links records (a unique *Salesforce ID* property in HubSpot, names in Pipedrive and Twenty, domains and emails in Attio), with owners as email addresses and dates and amounts in the right format.
+
+```bash
+sf-exit convert ./export --to hubspot -o ./hubspot
+```
+
+```text
+Ready for HubSpot → hubspot
+  companies.csv    2,999 rows
+  contacts.csv     5,641 rows
+  deals.csv        3,607 rows
+Next: follow hubspot/IMPORT.md: it lists the import order, the 7 deal stages to create and what to map.
+```
+
+`IMPORT.md` is a step-by-step guide for that CRM: the property to create first, the order to import in, which column links to what, and every pipeline stage in your data with its deal count. `--all-fields` carries your custom fields across too. Run `sf-exit audit` first: the duplicates and dead fields it finds are things you don't have to migrate. For activities, cases and custom objects, the [migration recipe](docs/recipes/migrate-to-another-crm.md) shapes any other import file with SQL.
 
 ## Ask an AI about your CRM
 
@@ -165,7 +198,8 @@ The format is documented in [docs/output-format.md](docs/output-format.md). It's
 
 | I want to… | Recipe |
 |---|---|
-| Move to HubSpot, Pipedrive, Attio, Twenty or Zoho | [Migrate to another CRM](docs/recipes/migrate-to-another-crm.md) |
+| Move to HubSpot, Pipedrive, Attio or Twenty | `sf-exit convert --to …`, then the [migration recipe](docs/recipes/migrate-to-another-crm.md) for the rest |
+| Move to Zoho, Close or anything that imports CSV | [Migrate to another CRM](docs/recipes/migrate-to-another-crm.md) |
 | Stop paying for backups | [Free nightly backups](docs/recipes/nightly-backups.md) |
 | Shut down an org but keep everything for legal | [Archive before shutdown](docs/recipes/archive-before-shutdown.md) |
 | Fill a sandbox with realistic data | [Restore](docs/restore.md), with `--redact-pii` on the export |
@@ -186,6 +220,9 @@ The format is documented in [docs/output-format.md](docs/output-format.md). It's
 | Browse the backup offline                    | ✅ | ❌ | ❌ | vendor portal |
 | Org audit & data dictionary                  | ✅ | ❌ | ❌ | rarely |
 | SQL, Postgres/DuckDB/Parquet, AI access      | ✅ | ❌ | ❌ | rarely |
+| Ready-to-import files for another CRM        | ✅ | ❌ | ❌ | ❌ |
+| Off-site copies to your own S3/GCS/Azure     | ✅ changes only | ❌ | ❌ | vendor storage |
+| Try it without an org                        | ✅ `sf-exit demo` | ❌ | ❌ | sales call |
 | Resumable, checksummed, verifiable           | ✅ | ❌ | ❌ | varies |
 | Data never leaves your machine               | ✅ | ✅ | ✅ | ❌ vendor-hosted |
 | Price                                        | **free, MIT** | included | free | per user / month |
@@ -198,8 +235,8 @@ The format is documented in [docs/output-format.md](docs/output-format.md). It's
 - **Survives bad networks.** Connections that drop halfway through a Bulk results page or a file download are retried from where it's safe. One object that still fails is reported, and the rest of the export carries on. Writes are never blindly repeated.
 - **Exact.** Numbers are written exactly as Salesforce stores them, with no floating-point rounding, and profiles and permission sets come with their complete field and object permissions.
 - **Fast where it counts.** Parallel object exports and file downloads; audit and diff use every CPU core on large exports.
-- **Small and inspectable.** Three runtime dependencies. Browse, MCP, audit and diff are pure standard library.
-- **Tested end to end.** The suite runs against an in-process simulated Salesforce (REST, Bulk API 2.0, composite, sObject collections, file uploads and the Metadata API), including injected failures such as dropped connections and missing permissions, on Linux, macOS and Windows, Python 3.10–3.14, plus a real Postgres. The standalone binaries are smoke-tested in CI too.
+- **Small and inspectable.** Three runtime dependencies. Browse, MCP, audit, diff, convert and the demo are pure standard library.
+- **Tested end to end.** The suite runs against an in-process simulated Salesforce (the one `sf-exit demo` uses) speaking REST, Bulk API 2.0, composite, sObject collections, file uploads and the Metadata API, including injected failures such as dropped connections and missing permissions, on Linux, macOS and Windows, Python 3.10–3.14, plus a real Postgres. The standalone binaries are smoke-tested in CI too.
 
 ## How it works
 
@@ -237,7 +274,8 @@ Every flag can also be set with an `SF_*` environment variable, for example `SF_
 ```bash
 pipx install sf-exit               # export, browse, audit, diff, history, restore, mcp, SQLite
 pipx install 'sf-exit[duckdb]'     # + sf-exit sql, DuckDB and Parquet
-pipx install 'sf-exit[all]'        # + Postgres and JWT login
+pipx install 'sf-exit[s3]'         # + push/pull to S3 (also [gcs], [azure], [cloud])
+pipx install 'sf-exit[all]'        # + Postgres, JWT login and every cloud backend
 docker run --rm -it -v "$PWD:/work" ghcr.io/akhsterminator/sf-exit --help
 ```
 
@@ -250,6 +288,11 @@ curl -fsSL https://raw.githubusercontent.com/akhsterminator/sf-exit/main/install
 The script picks the right file from the [latest release](https://github.com/akhsterminator/sf-exit/releases/latest), checks it against `SHA256SUMS` and installs it to `~/.local/bin`. On Windows, download `sf-exit-windows-x86_64.exe` from the release. The binaries include DuckDB; Postgres loading needs the Python package. With Python, any of 3.10–3.14 on macOS, Linux and Windows works.
 
 ## FAQ
+
+<details><summary><b>Can I try it without a Salesforce org?</b></summary>
+
+Yes: `uvx sf-exit demo`. It runs a real export against a simulated org built into sf-exit, replays a month of backups, audits it and opens it in your browser. Nothing touches the network, and the folder it creates works with every other command.
+</details>
 
 <details><summary><b>Will this use up my API limits?</b></summary>
 
@@ -288,7 +331,7 @@ Some "objects" are metadata views (`FieldDefinition`), virtual roll-ups of data 
 
 <details><summary><b>Is my data sent anywhere?</b></summary>
 
-No. sf-exit talks only to your Salesforce instance and writes only to your disk. There's no telemetry, account or server. The audit and the browser are generated and served locally. The one exception is your own choice: if you connect an AI assistant through `sf-exit mcp`, what it reads goes to that assistant's provider.
+No. sf-exit talks only to your Salesforce instance and writes only to your disk. There's no telemetry, account or server. The audit and the browser are generated and served locally. The exceptions are your own choices: `sf-exit push` copies the export to storage you name, and if you connect an AI assistant through `sf-exit mcp`, what it reads goes to that assistant's provider.
 </details>
 
 ## Roadmap
@@ -303,9 +346,12 @@ No. sf-exit talks only to your Salesforce instance and writes only to your disk.
 - [x] Restore records and files with remapped relationships, upsert by external Id (experimental)
 - [x] PII redaction
 - [x] Single-file binaries
+- [x] `sf-exit demo`: the whole toolkit on a simulated org, no account needed
+- [x] Import-ready files for HubSpot, Pipedrive, Attio and Twenty
+- [x] Incremental push / pull to S3, GCS, Azure, SFTP or any folder
+- [ ] More `convert` targets: Zoho, Close, Copper, folk (one function each; [contributions welcome](CONTRIBUTING.md))
+- [ ] Activities and notes in `convert`
 - [ ] Homebrew and Scoop packages
-- [ ] Write directly to S3 / GCS / Azure Blob
-- [ ] Import helpers for HubSpot, Attio and Twenty
 - [ ] Big object (`__b`) and Field Audit Trail export
 - [ ] Browse: saved views
 
@@ -313,7 +359,7 @@ Ideas and requests are welcome: [open an issue](https://github.com/akhsterminato
 
 ## Contributing
 
-You don't need a Salesforce account to contribute: the whole test suite runs against the simulated org in `tests/fake_org.py`.
+You don't need a Salesforce account to contribute: the whole test suite runs against the simulated org in `src/sf_exit/simulator.py` (the same one behind `sf-exit demo`).
 
 ```bash
 git clone https://github.com/akhsterminator/sf-exit && cd sf-exit

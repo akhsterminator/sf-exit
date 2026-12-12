@@ -36,11 +36,11 @@ jobs:
       SF_CLIENT_ID: ${{ secrets.SF_CLIENT_ID }}
       SF_CLIENT_SECRET: ${{ secrets.SF_CLIENT_SECRET }}
     steps:
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
-      - run: pip install 'sf-exit[duckdb]'
+      - run: pip install 'sf-exit[duckdb,s3]'
       - name: Restore last export
-        run: aws s3 sync "s3://$BUCKET/salesforce/current/" sf/ --only-show-errors || true
+        run: sf-exit pull "s3://$BUCKET/salesforce/current" sf || true
       - name: Keep a copy for the diff
         run: cp -r sf previous || mkdir previous
       - name: Export
@@ -51,12 +51,13 @@ jobs:
         run: sf-exit verify sf
       - name: What changed
         run: sf-exit diff previous sf --details sf/diff | tee diff.txt
-      - name: Upload
+      - name: Upload (only what changed)
         run: |
-          aws s3 sync sf/ "s3://$BUCKET/salesforce/current/" --delete --sse AES256 --only-show-errors
-          aws s3 cp diff.txt "s3://$BUCKET/salesforce/history/$(date -u +%F)/diff.txt"
-          if [ -d sf/changes ]; then aws s3 sync sf/changes "s3://$BUCKET/salesforce/history/$(date -u +%F)/changes/" --only-show-errors; fi
+          cp diff.txt sf/diff.txt
+          sf-exit push sf "s3://$BUCKET/salesforce/current" --delete
 ```
+
+`sf-exit pull` and `push` transfer only files that changed (see [push / pull](../commands.md#push--pull)), so a nightly run moves that night's CSVs and history rather than the whole backup. `changes/` travels with the export, so the time machine works on any copy you pull. Google Cloud Storage and Azure work the same way with `gs://` and `az://` URLs (`pip install 'sf-exit[gcs]'` or `[azure]`).
 
 Turn on **versioning** on the bucket and add a lifecycle rule (for example, keep old versions for 90 days). That gives you point-in-time restore of every file for free.
 
@@ -64,8 +65,8 @@ Turn on **versioning** on the bucket and add a lifecycle rule (for example, keep
 
 ```bash
 # crontab -e
-17 2 * * 1-6  cd /srv/sf && sf-exit export --org prod -d current --incremental --include-deleted >> backup.log 2>&1
-47 3 * * 0    cd /srv/sf && sf-exit export --org prod -d current --include-deleted --metadata >> backup.log 2>&1
+17 2 * * 1-6  cd /srv/sf && sf-exit export --org prod -d current --incremental --include-deleted --push /mnt/nas/sf >> backup.log 2>&1
+47 3 * * 0    cd /srv/sf && sf-exit export --org prod -d current --include-deleted --metadata --push /mnt/nas/sf >> backup.log 2>&1
 ```
 
 Snapshot the folder with your existing backup tool (restic, borg, ZFS snapshots…). Because unchanged CSVs and files don't change, deduplicating backup tools store each night's changes very cheaply.
